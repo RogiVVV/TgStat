@@ -318,8 +318,8 @@ def is_laugh(word: str) -> bool:
                     (letters <= EN_LAUGH_1) and ('h' in letters) and (
                     len(word) > 1)) or (
                     (letters <= EN_LAUGH_2) and (len(word) > 1))) and (
-            word not in ['пох', 'пах', 'эхо', 'хак', 'хаки', 'хок', 'ах', 'эх', 'ох', 'пых', 'oh', 'ah', 'eh', 'he',
-                         'hey']) and (
+            word not in ['пох', 'пах', 'эхо', 'хак', 'хаки', 'каких', 'хок', 'ах', 'эх', 'ох', 'пых', 'oh', 'ah', 'eh',
+                         'he', 'hey']) and (
             set('хз') != letters) and not (
             re.fullmatch(r'запах(?:а|у|ом|е|и|ов|ам|ами|ах)?', word) or
             re.fullmatch(r'эпох(?:а|и|е|у|ой|ою|ами|ах)?', word)
@@ -356,7 +356,7 @@ def parse_file(msg: dict, selected_stats: set[str]) -> None:
     :return: None
     """
     file_id = msg.get('id')
-    size = msg.get('file_size', 0)
+    size = msg.get('file_size', msg.get('photo_file_size', 0))
     if need_stat(selected_stats, 'max_file_size'):
         max_file_size.append((file_id, size))
 

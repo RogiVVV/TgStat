@@ -12,6 +12,13 @@ try:
 except ImportError:
     ftm = None
 
+try:
+    from flet_video import Video, VideoMedia
+except ImportError:
+    Video = None
+    VideoMedia = None
+
+
 import main as chat_backend
 import platform_utils
 import updater
@@ -131,6 +138,58 @@ RESULT_CARD_BG_3 = '#374052'
 LINK_COLOR = '#5C9CCF'
 SAVED_ANALYZES_DIR = Path(__file__).resolve().parent / 'saved_analyzes'
 ABOUT_URL = 'https://github.com/RogiVVV/TgStat'
+IMAGE_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp', '.gif'}
+VIDEO_EXTENSIONS = {'.mp4', '.mov', '.m4v', '.webm', '.mkv'}
+
+
+def make_open_file_button(file_path: Path) -> ft.Control:
+    return ft.TextButton(
+        file_path.name,
+        on_click=lambda e, p=file_path: platform_utils.open_file(p),
+    )
+
+
+def make_inline_image(file_path: Path) -> ft.Control:
+    if not file_path.exists() or file_path.stat().st_size == 0:
+        return make_open_file_button(file_path)
+
+    return ft.Image(
+        src=str(file_path.resolve()),
+        width=220,
+        height=160,
+        fit='contain',
+        border_radius=12,
+        error_content=make_open_file_button(file_path),
+    )
+
+
+def make_inline_media_control(file_path: Path) -> ft.Control:
+    suffix = file_path.suffix.lower()
+
+    if suffix in IMAGE_EXTENSIONS:
+        return make_inline_image(file_path)
+
+    if suffix in VIDEO_EXTENSIONS and Video is not None:
+        return ft.Column(
+            controls=[
+                Video(
+                    playlist=[VideoMedia(str(file_path.resolve()))],
+                    width=260,
+                    height=160,
+                    expand=False,
+                ),
+                ft.TextButton(
+                    file_path.name,
+                    on_click=lambda e, p=file_path: platform_utils.open_file(p),
+                ),
+            ],
+            spacing=4,
+        )
+
+    return ft.TextButton(
+        file_path.name,
+        on_click=lambda e, p=file_path: platform_utils.open_file(p),
+    )
 
 
 def make_page_shell(content: ft.Control, max_width: int = 1180) -> ft.Container:
@@ -603,11 +662,7 @@ def make_file_control(item: Any, previews: dict[str, dict[int, Any]]) -> ft.Cont
 
     file_path = files.get(item) or files.get(str(item))
     if file_path:
-        file_path = Path(file_path)
-        return ft.TextButton(
-            file_path.name,
-            on_click=lambda e, p=file_path: platform_utils.open_file(p)
-        )
+        return make_inline_media_control(Path(file_path))
 
     return ft.Text(f'message id: {item}', expand=True)
 
@@ -619,6 +674,20 @@ def make_sticker_control(item: Any, previews: dict[str, dict[int, Any]]) -> ft.C
     :param previews: словарь предпросмотров
     :return: элемент интерфейса Flet
     """
+
+    def get_sticker_preview_path(sticker_path: Path) -> Path | None:
+        suffix = sticker_path.suffix.lower()
+
+        if suffix in {'.png', '.jpg', '.jpeg', '.webp', '.gif'}:
+            return sticker_path
+
+        if suffix == '.tgs':
+            thumb_path = Path(f'{sticker_path}_thumb.jpg')
+            if thumb_path.exists():
+                return thumb_path
+
+        return None
+
     sticker_files: dict[Any, Any] = previews.get('sticker_files', {})
 
     sticker_path = sticker_files.get(item) or sticker_files.get(str(item))
@@ -633,17 +702,26 @@ def make_sticker_control(item: Any, previews: dict[str, dict[int, Any]]) -> ft.C
                 src=str(sticker_path),
                 width=72,
                 height=72,
+                error_content=make_open_file_button(sticker_path),
             )
         )
+    elif sticker_path.suffix.lower() == '.webm':
+        controls.append(make_inline_media_control(sticker_path))
 
-    controls.append(
-        ft.TextButton(
-            sticker_path.name,
-            on_click=lambda e, p=sticker_path: platform_utils.open_file(p)
-        )
-    )
+    elif sticker_path.suffix.lower() == '.tgs':
+        preview_path = get_sticker_preview_path(sticker_path)
+        if preview_path:
+            controls.append(
+                ft.Image(
+                    src=str(preview_path),
+                    width=72,
+                    height=72,
+                    error_content=make_open_file_button(sticker_path),
+                )
+            )
+            controls.append(make_open_file_button(sticker_path))
 
-    return ft.Row(controls=controls, spacing=8, expand=True)
+    return ft.Column(controls=controls, spacing=8, expand=True)
 
 
 def make_sticker_top_card(title: str, data: dict, users: dict, previews: dict[str, dict[int, Any]],
@@ -731,13 +809,27 @@ def make_message_top_card(
 
         for index, (item, count) in enumerate(rows[:visible_count], start=1):
             row_column.controls.append(
-                ft.Row(
-                    controls=[
-                        ft.Text(f'{index}.', width=32, color=ft.Colors.ON_SURFACE_VARIANT),
-                        make_message_or_file_control(item, previews),
-                        ft.Text(format_value(count, unit), weight=ft.FontWeight.BOLD),
-                    ],
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ft.Container(
+                    content=ft.Row(
+                        controls=[
+                            ft.Text(f'{index}.', width=40, color=ft.Colors.ON_SURFACE_VARIANT),
+                            ft.Column(
+                                controls=[
+                                    make_message_or_file_control(item, previews),
+                                    ft.Text(
+                                        format_value(count, unit),
+                                        size=13,
+                                        weight=ft.FontWeight.BOLD,
+                                        color=TEXT_MUTED,
+                                    ),
+                                ],
+                                spacing=2,
+                                expand=True,
+                            ),
+                        ],
+                        vertical_alignment=ft.CrossAxisAlignment.START,
+                    ),
+                    padding=ft.Padding(left=0, top=6, right=0, bottom=6),
                 )
             )
 
@@ -781,13 +873,27 @@ def make_file_top_card(title: str, rows: list[tuple[Any, int]], previews: dict[s
 
         for index, (item, count) in enumerate(rows[:visible_count], start=1):
             row_column.controls.append(
-                ft.Row(
-                    controls=[
-                        ft.Text(f'{index}.', width=32, color=ft.Colors.ON_SURFACE_VARIANT),
-                        make_file_control(item, previews),
-                        ft.Text(format_value(count, unit), weight=ft.FontWeight.BOLD),
-                    ],
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ft.Container(
+                    content=ft.Row(
+                        controls=[
+                            ft.Text(f'{index}.', width=40, color=ft.Colors.ON_SURFACE_VARIANT),
+                            ft.Column(
+                                controls=[
+                                    make_file_control(item, previews),
+                                    ft.Text(
+                                        format_value(count, unit),
+                                        size=13,
+                                        weight=ft.FontWeight.BOLD,
+                                        color=TEXT_MUTED,
+                                    ),
+                                ],
+                                spacing=2,
+                                expand=True,
+                            ),
+                        ],
+                        vertical_alignment=ft.CrossAxisAlignment.START,
+                    ),
+                    padding=ft.Padding(left=0, top=6, right=0, bottom=6),
                 )
             )
 
@@ -981,12 +1087,34 @@ def make_simple_top_card(title: str, rows: list[tuple[Any, int]], unit: str | No
 
         for index, (item, count) in enumerate(rows[:visible_count], start=1):
             row_column.controls.append(
-                ft.Row(
-                    controls=[
-                        ft.Text(f'{index}.', width=32, color=ft.Colors.ON_SURFACE_VARIANT),
-                        ft.Text(str(item), expand=True, selectable=True),
-                        ft.Text(format_value(count, unit or ''), weight=ft.FontWeight.BOLD),
-                    ]
+                ft.Container(
+                    content=ft.Row(
+                        controls=[
+                            ft.Text(
+                                f'{index}.',
+                                width=40,
+                                color=ft.Colors.ON_SURFACE_VARIANT,
+                            ),
+                            ft.Column(
+                                controls=[
+                                    ft.Text(
+                                        str(item),
+                                        selectable=True,
+                                    ),
+                                    ft.Text(
+                                        format_value(count, unit or ''),
+                                        size=13,
+                                        weight=ft.FontWeight.BOLD,
+                                        color=TEXT_MUTED,
+                                    ),
+                                ],
+                                spacing=2,
+                                expand=True,
+                            ),
+                        ],
+                        vertical_alignment=ft.CrossAxisAlignment.START,
+                    ),
+                    padding=ft.Padding(left=0, top=6, right=0, bottom=6),
                 )
             )
 
@@ -1727,7 +1855,7 @@ def build_results_view(stats: dict) -> list[ft.Control]:
         ('programming_languages_count', lambda: make_simple_top_card('Языки программирования в pre-блоках',
                                                                      top_from_info_counter(
                                                                          stats['programming_languages_count'], None),
-                                                                     'блоков')),
+                                                                     'блок.')),
         ('custom_phrases_count_by_user',
          lambda: make_nested_top_card('Кастомные фразы', stats['custom_phrases_count_by_user'], users, 'раз')),
         ('count_words_by_user', lambda: make_word_search(stats)),
