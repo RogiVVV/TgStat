@@ -490,7 +490,11 @@ def parse_text(msg: dict, selected_stats: set[str]) -> None:
         text = entity.get('text')
         text_type = entity.get('type')
         if text_type == 'pre' and collect_programming:
-            programming_languages_count[entity.get('language')] += 1
+            lang = entity.get('language')
+            if lang:
+                programming_languages_count[lang] += 1
+            else:
+                programming_languages_count['Не указан'] += 1
         if text:
             if collect_longest:
                 total_len += len(text)

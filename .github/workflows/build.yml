@@ -85,6 +85,11 @@ jobs:
         run: |
           flet pack app.py --name TgStat --icon "${{ matrix.icon }}" --add-data "${{ matrix.add_data }}" --onedir
 
+      - name: Remove conflicting Linux fontconfig library
+        if: matrix.name == 'Linux'
+        run: |
+          rm -f dist/TgStat/_internal/libfontconfig.so.1
+
       - name: Build macOS with Flet pack default
         if: matrix.name == 'macOS'
         run: |
