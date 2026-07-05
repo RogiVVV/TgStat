@@ -18,7 +18,6 @@ except ImportError:
     Video = None
     VideoMedia = None
 
-
 import main as chat_backend
 import platform_utils
 import updater
@@ -142,7 +141,21 @@ IMAGE_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp', '.gif'}
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.m4v', '.webm', '.mkv'}
 
 
+def is_inline_video_supported() -> bool:
+    """
+    Проверяет систему на совместимость с control: Video
+    Почему-то на Linux flet-video не работает
+    :return: по сути, является ли ос Linux'ом
+    """
+    return platform_utils.current_system() != 'Linux'
+
+
 def make_open_file_button(file_path: Path) -> ft.Control:
+    """
+    Создаёт кнопку с ссылкой на файл
+    :param file_path: путь к файлу
+    :return: кнопка Flet
+    """
     return ft.TextButton(
         file_path.name,
         on_click=lambda e, p=file_path: platform_utils.open_file(p),
@@ -150,6 +163,11 @@ def make_open_file_button(file_path: Path) -> ft.Control:
 
 
 def make_inline_image(file_path: Path) -> ft.Control:
+    """
+    Создаёт встроенное изображение
+    :param file_path: путь к файлу
+    :return: Flet Image
+    """
     if not file_path.exists() or file_path.stat().st_size == 0:
         return make_open_file_button(file_path)
 
@@ -164,12 +182,17 @@ def make_inline_image(file_path: Path) -> ft.Control:
 
 
 def make_inline_media_control(file_path: Path) -> ft.Control:
+    """
+    Создаёт встроенное медиа
+    :param file_path: путь к файлу
+    :return: Flet Image, Video или кнопку
+    """
     suffix = file_path.suffix.lower()
 
     if suffix in IMAGE_EXTENSIONS:
         return make_inline_image(file_path)
 
-    if suffix in VIDEO_EXTENSIONS and Video is not None:
+    if suffix in VIDEO_EXTENSIONS and Video is not None and is_inline_video_supported():
         return ft.Column(
             controls=[
                 Video(
@@ -186,10 +209,7 @@ def make_inline_media_control(file_path: Path) -> ft.Control:
             spacing=4,
         )
 
-    return ft.TextButton(
-        file_path.name,
-        on_click=lambda e, p=file_path: platform_utils.open_file(p),
-    )
+    return make_open_file_button(file_path)
 
 
 def make_page_shell(content: ft.Control, max_width: int = 1180) -> ft.Container:
@@ -517,7 +537,7 @@ def get_message_file_path(msg: dict, chat_path: str) -> Path | None:
 
 def collect_message_previews(chat_path: str) -> dict[str, dict[int, Any]]:
     """
-    Собирает тексты сообщений и пути к файлам для предпросмотра
+    Собирает тексты сообщений и пути к файлам для предосмотра
     :param chat_path: путь к папке экспорта Telegram
     :return: словарь с текстами сообщений и путями к файлам
     """
@@ -623,7 +643,7 @@ def make_message_or_file_control(item: Any, previews: dict[str, dict[int, Any]])
     """
     Создаёт элемент интерфейса для сообщения или файла
     :param item: идентификатор сообщения или файла
-    :param previews: словарь предпросмотров
+    :param previews: словарь предосмотров
     :return: элемент интерфейса Flet
     """
     texts: dict[Any, Any] = previews['texts']
@@ -655,7 +675,7 @@ def make_file_control(item: Any, previews: dict[str, dict[int, Any]]) -> ft.Cont
     """
     Создаёт элемент интерфейса для файла сообщения
     :param item: идентификатор сообщения
-    :param previews: словарь предпросмотров
+    :param previews: словарь предосмотров
     :return: элемент интерфейса Flet
     """
     files: dict[Any, Any] = previews['files']
@@ -671,7 +691,7 @@ def make_sticker_control(item: Any, previews: dict[str, dict[int, Any]]) -> ft.C
     """
     Создаёт элемент интерфейса для стикера
     :param item: путь к стикеру из result.json
-    :param previews: словарь предпросмотров
+    :param previews: словарь предосмотров
     :return: элемент интерфейса Flet
     """
 
@@ -727,11 +747,11 @@ def make_sticker_control(item: Any, previews: dict[str, dict[int, Any]]) -> ft.C
 def make_sticker_top_card(title: str, data: dict, users: dict, previews: dict[str, dict[int, Any]],
                           unit: str | None = None) -> ft.Container:
     """
-    Создаёт карточку топа стикеров с предпросмотром и ссылкой на файл
+    Создаёт карточку топа стикеров с предосмотром и ссылкой на файл
     :param title: заголовок карточки
     :param data: статистика вида стикер -> пользователь -> количество
     :param users: словарь пользователей
-    :param previews: словарь предпросмотров
+    :param previews: словарь предосмотров
     :param unit: единица измерения
     :return: контейнер Flet
     """
@@ -796,7 +816,7 @@ def make_message_top_card(
     Создаёт карточку топа сообщений или файлов
     :param title: заголовок карточки
     :param rows: данные топа
-    :param previews: словарь предпросмотров
+    :param previews: словарь предосмотров
     :param unit: единица измерения
     :return: контейнер Flet
     """
@@ -860,7 +880,7 @@ def make_file_top_card(title: str, rows: list[tuple[Any, int]], previews: dict[s
     Создаёт карточку топа файлов
     :param title: заголовок карточки
     :param rows: данные топа
-    :param previews: словарь предпросмотров
+    :param previews: словарь предосмотров
     :param unit: единица измерения
     :return: контейнер Flet
     """
