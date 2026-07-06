@@ -162,7 +162,6 @@ def need_stat(selected_stats: set[str], stat_key: str) -> bool:
 def reset_stats() -> None:
     """
     Очищает все статистики перед новым анализом
-    :return: None
     """
     users.clear()
     service_action_dict.clear()
@@ -273,7 +272,6 @@ def count_custom_phrases(text: str, user: str | None) -> None:
     Считает кастомные фразы в тексте сообщения
     :param text: очищенный текст сообщения
     :param user: id автора сообщения
-    :return: None
     """
     normalized_text = ' '.join(text.split())
     if not normalized_text:
@@ -339,7 +337,6 @@ def parse_service_msg(msg: dict) -> None:
     """
     Парсит сервисное сообщение по действию и исполнителю
     :param msg: сервисное сообщение в формате json
-    :return: None
     """
     global service_action_dict
     action = msg.get('action')
@@ -353,7 +350,6 @@ def parse_file(msg: dict, selected_stats: set[str]) -> None:
     Парсит сообщение с файлом по автору и размеру
     :param selected_stats: выбранные статистики
     :param msg: сообщение с файлом в формате json
-    :return: None
     """
     file_id = msg.get('id')
     size = msg.get('file_size', msg.get('photo_file_size', 0))
@@ -369,7 +365,6 @@ def parse_photo(msg: dict, selected_stats: set[str]) -> None:
     Парсит сообщение с фото по автору и размеру
     :param selected_stats: выбранные статистики
     :param msg: сообщение c фото в формате json
-    :return: None
     """
     parse_file(msg, selected_stats)
 
@@ -382,7 +377,6 @@ def parse_media(msg: dict, selected_stats: set[str]) -> None:
     Парсит медиа-сообщение по автору, длине, размеру и типу
     :param selected_stats: выбранные статистики
     :param msg: сообщение с медиа в формате json
-    :return: None
     """
     parse_file(msg, selected_stats)
 
@@ -434,7 +428,6 @@ def parse_reactions(msg: dict, selected_stats: set[str]) -> None:
     Парсит сообщение по реакциям
     :param selected_stats: выбранные статистики
     :param msg: сообщение в формате json
-    :return: None
     """
     collect_reactions = need_stat(selected_stats, 'count_reactions_by_user')
     collect_most_reacted = need_stat(selected_stats, 'most_reacted')
@@ -469,7 +462,6 @@ def parse_text(msg: dict, selected_stats: set[str]) -> None:
     Парсит текст сообщения по выбранным характеристикам
     :param msg: сообщение в формате json
     :param selected_stats: выбранные статистики
-    :return: None
     """
     user = msg.get('from_id')
     total_len = 0
