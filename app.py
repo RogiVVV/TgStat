@@ -4,6 +4,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 import datetime
+import snow_layer
 
 import flet as ft
 
@@ -139,6 +140,14 @@ SAVED_ANALYZES_DIR = Path(__file__).resolve().parent / 'saved_analyzes'
 ABOUT_URL = 'https://github.com/RogiVVV/TgStat'
 IMAGE_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp', '.gif'}
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.m4v', '.webm', '.mkv'}
+
+
+def is_new_year() -> bool:
+    """
+    Проверяет, включено ли новогоднее оформление приложения
+    :return: True, если текущий месяц — декабрь или январь
+    """
+    return datetime.datetime.now().month in (1)
 
 
 def is_inline_video_supported() -> bool:
@@ -1806,7 +1815,7 @@ def build_results_view(stats: dict) -> list[ft.Control]:
         else:
             total_reactions = sum(stats.get('count_total_reactions_by_user', Counter()).values())
         summary_cards.append(
-            ft.Container(make_stat_card('Реакции', format_value(total_reactions, 'реакций')), col={'xs': 12, 'md': 2})
+            ft.Container(make_stat_card('Топ реакций', format_value(total_reactions, 'реакций')), col={'xs': 12, 'md': 2})
         )
     if 'locations' in selected_stats:
         summary_cards.append(
@@ -1883,7 +1892,7 @@ def build_results_view(stats: dict) -> list[ft.Control]:
 
     reaction_and_reply_builders = [
         ('count_reactions_by_user',
-         lambda: make_nested_top_card('Реакции', stats['count_reactions_by_user'], users, 'реакций')),
+         lambda: make_nested_top_card('Топ реакций', stats['count_reactions_by_user'], users, 'реакций')),
         ('most_reacted',
          lambda: make_message_top_card('Самые залайканные сообщения', stats['most_reacted'], previews, 'реакций')),
         ('msgs_by_replies_count', lambda: make_message_top_card('Сообщения, на которые чаще всего отвечали',
@@ -2586,90 +2595,107 @@ async def main(page: ft.Page) -> None:
         :return: None
         """
         reset_start_screen_state()
-        set_screen(
-            ft.Column(
-                controls=[
-                    ft.Row(
-                        controls=[
-                            ft.Container(expand=True),
-                            make_secondary_button('About', on_click=show_about_dialog),
-                        ],
-                    ),
-                    ft.Container(height=18),
-                    ft.Row(
-                        alignment=ft.MainAxisAlignment.START,
-                        controls=[
-                            ft.Container(
-                                width=520,
-                                content=ft.Column(
-                                    controls=[
-                                        ft.Row(
-                                            controls=[
-                                                ft.Container(
-                                                    content=ft.Image(
-                                                        src=platform_utils.resource_path('assets/logo.png'),
-                                                        width=56,
-                                                        height=56,
-                                                    ),
-                                                    padding=ft.Padding(left=0, top=10, right=0, bottom=0)),
-                                                ft.Text(
-                                                    'TgStat',
-                                                    size=52,
-                                                    weight=ft.FontWeight.BOLD,
-                                                ),
-                                            ],
-                                            spacing=12,
-                                        ),
-                                        ft.Text(
-                                            'Анализ чатов, каналов и групп Telegram',
-                                            size=18,
-                                            color=TEXT_MUTED,
-                                        ),
-                                    ],
-                                    spacing=8,
-                                    horizontal_alignment=ft.CrossAxisAlignment.START,
-                                ),
-                            ),
-                        ],
-                    ),
-                    ft.Container(height=14),
-                    make_card(
-                        ft.Column(
+        new_year = is_new_year()
+        content = ft.Column(
+                    controls=[
+                        ft.Row(
                             controls=[
-                                ft.Text('Выберите источник данных', size=22, weight=ft.FontWeight.BOLD),
-                                ft.Text(
-                                    'Сначала выберите папку экспорта Telegram Desktop с файлом result.json. '
-                                    'После этого появится выбор статистик',
-                                    color=TEXT_MUTED,
+                                ft.Container(expand=True),
+                                make_secondary_button('About', on_click=show_about_dialog),
+                            ],
+                        ),
+                        ft.Container(height=18),
+                        ft.Row(
+                            alignment=ft.MainAxisAlignment.START,
+                            controls=[
+                                ft.Container(
+                                    width=520,
+                                    content=ft.Column(
+                                        controls=[
+                                            ft.Row(
+                                                controls=[
+                                                    ft.Container(
+                                                        content=ft.Image(
+                                                            src=platform_utils.resource_path('assets/new_year_logo.png' if is_new_year() else 'assets/logo.png'),
+                                                            width=56,
+                                                            height=56,
+                                                        ),
+                                                        padding=ft.Padding(left=0, top=10, right=0, bottom=0)),
+                                                    ft.Text(
+                                                        'TgStat',
+                                                        size=52,
+                                                        weight=ft.FontWeight.BOLD,
+                                                    ),
+                                                ],
+                                                spacing=12,
+                                            ),
+                                            ft.Text(
+                                                'Анализ чатов, каналов и групп Telegram',
+                                                size=18,
+                                                color=TEXT_MUTED,
+                                            ),
+                                        ],
+                                        spacing=8,
+                                        horizontal_alignment=ft.CrossAxisAlignment.START,
+                                    ),
                                 ),
-                                ft.Row(
-                                    controls=[
-                                        make_primary_button('Выбрать папку', on_click=choose_folder),
-                                        make_secondary_button('Открыть сохранённую статистику',
-                                                              on_click=open_saved_statistics),
-                                    ],
-                                    wrap=True,
-                                    spacing=12,
-                                ),
-                                selected_path,
-                                status_text,
-                                custom_phrases_block,
-                                statistics_selector,
-                                ft.Row(
-                                    controls=[analyze_button],
-                                    alignment=ft.MainAxisAlignment.CENTER,
+                                ft.Container(expand=True),
+                                ft.Image(
+                                    src=platform_utils.resource_path('assets/tree.png'),
+                                    width=135,
+                                    height=180,
+                                    visible=new_year,
                                 ),
                             ],
-                            spacing=16,
                         ),
-                        padding=24,
-                    ),
-                ],
-                spacing=16,
-            )
-        )
+                        ft.Container(height=14),
+                        make_card(
+                            ft.Column(
+                                controls=[
+                                    ft.Text('Выберите источник данных', size=22, weight=ft.FontWeight.BOLD),
+                                    ft.Text(
+                                        'Сначала выберите папку экспорта Telegram Desktop с файлом result.json. '
+                                        'После этого появится выбор статистик',
+                                        color=TEXT_MUTED,
+                                    ),
+                                    ft.Row(
+                                        controls=[
+                                            make_primary_button('Выбрать папку', on_click=choose_folder),
+                                            make_secondary_button('Открыть сохранённую статистику',
+                                                                  on_click=open_saved_statistics),
+                                        ],
+                                        wrap=True,
+                                        spacing=12,
+                                    ),
+                                    selected_path,
+                                    status_text,
+                                    custom_phrases_block,
+                                    statistics_selector,
+                                    ft.Row(
+                                        controls=[analyze_button],
+                                        alignment=ft.MainAxisAlignment.CENTER,
+                                    ),
+                                ],
+                                spacing=16,
+                            ),
+                            padding=24,
+                        ),
+                    ],
+                    spacing=16,
+                )
 
-    show_start_screen()
+        if new_year:
+            set_screen(
+                ft.Stack(
+                    expand=True,
+                    controls=[
+                        snow_layer.make_snow_layer(),
+                        content,
+                    ],
+                )
+            )
+        else:
+            set_screen(content)
     await check_updates()
 
 
