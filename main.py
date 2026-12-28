@@ -14,6 +14,10 @@ count_reactions_by_user = defaultdict(Counter)  # reaction -> user_id -> count
 users_stats = defaultdict(dict)  # user_id -> stat -> count
 most_reacted = []  # msg_id, count
 count_by_day = Counter()  # day -> count
+call_stats = {'count': 0, 'duration_seconds': 0}
+word_totals_by_user = Counter()
+messages_with_words_by_user = Counter()
+average_words_by_user = Counter()
 count_msgs_by_user = Counter()  # user_id -> count
 count_total_reactions_by_user = Counter()
 count_photos_by_user = Counter()
@@ -53,6 +57,8 @@ programming_languages_count = Counter()  # language -> count
 custom_phrases_count_by_user = defaultdict(Counter)  # phrase -> user_id -> count
 cleaned_custom_phrases = []
 
+# Для среднего считаем слова с буквами, включая дефисные слова и сокращения.
+WORD_PATTERN = regex.compile(r"\p{L}[\p{L}\p{M}\p{N}]*(?:[-'’][\p{L}\p{M}\p{N}]+)*")
 EMOJI_PARTS = {'\ufe0f', '\u200d'}
 EMOJI_PATTERN = regex.compile(
     r'(\p{Emoji_Presentation}|\p{Extended_Pictographic})')
@@ -70,6 +76,8 @@ STAT_KEYS = {
     'count_total_reactions_by_user',
     'most_reacted',
     'count_by_day',
+    'call_stats',
+    'average_words_by_user',
     'count_msgs_by_user',
     'count_photos_by_user',
     'count_videos_by_user',
@@ -168,6 +176,10 @@ def reset_stats() -> None:
     count_reactions_by_user.clear()
     most_reacted.clear()
     count_by_day.clear()
+    call_stats.update(count=0, duration_seconds=0)
+    word_totals_by_user.clear()
+    messages_with_words_by_user.clear()
+    average_words_by_user.clear()
     count_msgs_by_user.clear()
     count_photos_by_user.clear()
     count_videos_by_user.clear()
@@ -221,6 +233,8 @@ def get_stats(selected_stats: set[str] | None = None) -> dict:
         'count_reactions_by_user': count_reactions_by_user,
         'most_reacted': most_reacted,
         'count_by_day': count_by_day,
+        'call_stats': call_stats,
+        'average_words_by_user': average_words_by_user,
         'count_msgs_by_user': count_msgs_by_user,
         'count_photos_by_user': count_photos_by_user,
         'count_videos_by_user': count_videos_by_user,
@@ -345,6 +359,21 @@ def parse_service_msg(msg: dict) -> None:
     service_action_dict[action][actor_id] += 1
 
 
+def parse_call(msg: dict) -> None:
+    """Суммирует длительность состоявшихся аудио- и видеозвонков в секундах"""
+    if msg.get('action') not in {'phone_call', 'video_call', 'conference_call', 'group_call'}:
+        return
+    # У группового звонка поле duration есть только у события завершения.
+    value = msg.get('duration_seconds', msg.get('duration'))
+    try:
+        seconds = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return
+    if seconds > 0:
+        call_stats['count'] += 1
+        call_stats['duration_seconds'] += seconds
+
+
 def parse_file(msg: dict, selected_stats: set[str]) -> None:
     """
     Парсит сообщение с файлом по автору и размеру
@@ -455,6 +484,31 @@ def parse_reactions(msg: dict, selected_stats: set[str]) -> None:
             total_count += count
     if collect_most_reacted:
         most_reacted.append((msg.get('id'), total_count))
+
+
+def count_words_for_average(msg: dict) -> None:
+    """Учитывает в среднем только сообщения и подписи хотя бы с одним словом"""
+    parts = msg.get('text_entities') or msg.get('text')
+    if not parts:
+        return
+    if isinstance(parts, str):
+        text = parts
+    else:
+        # Разметка может делить одно слово на части. Ссылки и код разделяют слова.
+        fragments = []
+        for part in parts:
+            if isinstance(part, str):
+                fragments.append(part)
+            elif part.get('type') in TEXT_TYPES_FOR_WORDS:
+                fragments.append(part.get('text') or '')
+            else:
+                fragments.append(' ')
+        text = ''.join(fragments)
+    word_count = len(WORD_PATTERN.findall(text))
+    if word_count:
+        user = msg.get('from_id')
+        word_totals_by_user[user] += word_count
+        messages_with_words_by_user[user] += 1
 
 
 def parse_text(msg: dict, selected_stats: set[str]) -> None:
@@ -569,6 +623,7 @@ def main(chat_path: str, custom_phrases: list[str] | None = None,
 
     if need_stat(selected_stats, 'users_stats'):
         selected_stats |= {
+            'average_words_by_user',
             'count_msgs_by_user',
             'count_total_reactions_by_user',
             'count_photos_by_user',
@@ -612,6 +667,9 @@ def main(chat_path: str, custom_phrases: list[str] | None = None,
 
             if msg.get('text_entities') and selected_stats & TEXT_STAT_KEYS:
                 parse_text(msg, selected_stats)
+
+            if need_stat(selected_stats, 'average_words_by_user'):
+                count_words_for_average(msg)
 
             if msg.get('reactions') and selected_stats & {
                 'count_reactions_by_user',
@@ -668,8 +726,15 @@ def main(chat_path: str, custom_phrases: list[str] | None = None,
                 if need_stat(selected_stats, 'forwarded_from_count'):
                     forwarded_from_count[msg.get('forwarded_from')] += 1
 
-        elif need_stat(selected_stats, 'service_action_dict'):
-            parse_service_msg(msg)
+        else:
+            if need_stat(selected_stats, 'service_action_dict'):
+                parse_service_msg(msg)
+            if msg.get('type') == 'service' and need_stat(selected_stats, 'call_stats'):
+                parse_call(msg)
+
+    if need_stat(selected_stats, 'average_words_by_user'):
+        for user_id, count in messages_with_words_by_user.items():
+            average_words_by_user[user_id] = word_totals_by_user[user_id] / count
 
     for stat_key, rows in SORTABLE_LIST_STATS.items():
         if need_stat(selected_stats, stat_key):
@@ -680,6 +745,7 @@ def main(chat_path: str, custom_phrases: list[str] | None = None,
             users,
             [
                 'messages',
+                'average_words',
                 'reactions',
                 'photos',
                 'videos',
@@ -698,6 +764,7 @@ def main(chat_path: str, custom_phrases: list[str] | None = None,
                 'replies',
             ],
             count_msgs_by_user,
+            average_words_by_user,
             count_total_reactions_by_user,
             count_photos_by_user,
             count_videos_by_user,

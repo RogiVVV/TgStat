@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import calendar
 import json
 from collections import Counter
 from pathlib import Path
@@ -32,6 +34,7 @@ STAT_GROUPS = [
         'Топ пользователей по:',
         [
             ('count_msgs_by_user', 'сообщениям'),
+            ('average_words_by_user', 'среднему числу слов в сообщении'),
             ('count_total_reactions_by_user', 'реакциям'),
             ('count_photos_by_user', 'фото'),
             ('count_videos_by_user', 'видео'),
@@ -99,6 +102,7 @@ STAT_GROUPS = [
         'Прочее:',
         [
             ('count_by_day', 'Сообщения по дням'),
+            ('call_stats', 'Звонки и видеозвонки'),
             ('service_action_dict', 'Сервисные действия'),
             ('forwarded_from_count', 'Откуда пересылали'),
             ('count_via_by_user', 'Сообщения через ботов'),
@@ -147,7 +151,7 @@ def is_new_year() -> bool:
     Проверяет, включено ли новогоднее оформление приложения
     :return: True, если текущий месяц — декабрь или январь
     """
-    return datetime.datetime.now().month in (1)
+    return datetime.datetime.now().month in (12, 1)
 
 
 def is_inline_video_supported() -> bool:
@@ -600,6 +604,10 @@ def format_value(value: Any, unit: str | None = None) -> str:
     :param unit: единица измерения
     :return: строка со значением и единицей измерения
     """
+    if unit == 'слов/сообщ.':
+        if not value:
+            return '—'
+        value = f'{value:.2f}'.replace('.', ',')
     if unit:
         return f'{value} {unit}'
     return str(value)
@@ -753,6 +761,54 @@ def make_sticker_control(item: Any, previews: dict[str, dict[int, Any]]) -> ft.C
     return ft.Column(controls=controls, spacing=8, expand=True)
 
 
+def collect_reaction_images(chat_path: str, reactions: dict) -> dict[str, str]:
+    """Сохраняет миниатюры уникальных реакций, в том числе без отдельных сообщений со стикерами"""
+    root = Path(chat_path).resolve()
+    images = {}
+    for item in reactions:
+        if not isinstance(item, str):
+            continue
+        relative = Path(item.replace('\\', '/'))
+        if relative.is_absolute() or '..' in relative.parts:
+            continue
+        suffix = relative.suffix.lower()
+        if suffix in IMAGE_EXTENSIONS:
+            candidates = [relative]
+        elif suffix in {'.tgs', '.webm'}:
+            candidates = [Path(f'{relative}_thumb{ext}') for ext in ('.jpg', '.webp', '.png')]
+        else:
+            continue
+        for candidate in candidates:
+            try:
+                path = (root / candidate).resolve()
+                if not path.is_relative_to(root) or not path.is_file() or path.stat().st_size == 0:
+                    continue
+                images[item] = base64.b64encode(path.read_bytes()).decode('ascii')
+                break
+            except (OSError, RuntimeError, ValueError):
+                continue
+    return images
+
+
+def make_reaction_control(item: Any, images: dict) -> ft.Control:
+    """Показывает изображение из экспорта или обычный символ реакции"""
+    label = str(item)
+    if label == 'paid':
+        label = '⭐'
+    if label not in images and chat_backend.EMOJI_PATTERN.search(label) and '/' not in label:
+        return ft.Text(label, size=20, selectable=True, expand=True)
+
+    fallback = ft.Icon(ft.Icons.EMOJI_EMOTIONS_OUTLINED, size=24, color=TEXT_MUTED,
+                       tooltip='Премиум-эмодзи недоступен в экспорте')
+    if label in images:
+        try:
+            src = base64.b64decode(images[label], validate=True)
+        except (TypeError, ValueError):
+            return fallback
+        return ft.Image(src=src, width=32, height=32, fit=ft.BoxFit.CONTAIN, error_content=fallback)
+    return fallback
+
+
 def make_sticker_top_card(title: str, data: dict, users: dict, previews: dict[str, dict[int, Any]],
                           unit: str | None = None) -> ft.Container:
     """
@@ -780,10 +836,12 @@ def make_sticker_top_card(title: str, data: dict, users: dict, previews: dict[st
                         controls=[
                             ft.Row(
                                 controls=[
-                                    make_sticker_control(item, previews),
+                                    make_reaction_control(item, previews['reaction_images'])
+                                    if 'reaction_images' in previews else make_sticker_control(item, previews),
                                     ft.Text(format_value(total, unit or ''), size=16, weight=ft.FontWeight.BOLD),
                                 ],
                                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                             ),
                             ft.Text(detail_text or 'Нет разбивки по пользователям', size=12,
                                     color=ft.Colors.ON_SURFACE_VARIANT),
@@ -1185,8 +1243,13 @@ def make_user_top_card(title: str, counter: Counter, users: dict, unit: str | No
         row_column.controls.clear()
         button_holder.controls.clear()
 
-        for user_id, count in rows[3:visible_count]:
-            row_column.controls.append(make_user_row(user_id, count, users, unit))
+        for place, (user_id, count) in enumerate(rows[3:visible_count], start=4):
+            row = make_user_row(user_id, count, users, unit)
+            row.content.controls.insert(0, ft.Text(
+                f'#{place}', width=max(36, 10 * (len(str(visible_count)) + 1)),
+                size=15, weight=ft.FontWeight.BOLD, color=ACCENT,
+            ))
+            row_column.controls.append(row)
 
         button = make_show_more_button(rows, visible_count, render_rows, button_holder)
         if button:
@@ -1214,6 +1277,7 @@ def make_user_top_card(title: str, counter: Counter, users: dict, unit: str | No
 
 USER_STATS_LABELS = {
     'messages': ('Сообщения', 'сообщ.'),
+    'average_words': ('В среднем', 'слов/сообщ.'),
     'reactions': ('Реакции', 'реакц.'),
     'photos': ('Фото', 'фото'),
     'videos': ('Видео', 'видео'),
@@ -1778,6 +1842,101 @@ def make_section(title: str, controls: list[ft.Control]) -> ft.Container:
     )
 
 
+def make_daily_chart(data: dict) -> ft.Container:
+    """Столбцы за выбранный месяц. Даты сохранённых анализов приходят строками"""
+    counts = {}
+    for key, count in data.items():
+        try:
+            day = datetime.date.fromisoformat(str(key))
+        except ValueError:
+            continue
+        counts[day] = count
+
+    title = ft.Text('Сообщения по дням', size=20, weight=ft.FontWeight.BOLD)
+    if not counts:
+        return make_card(ft.Column([title, ft.Text('Нет данных', color=TEXT_MUTED)]), bgcolor=RESULT_CARD_BG)
+
+    first, last = min(counts), max(counts)
+    months = ('Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+              'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь')
+    first_index = first.year * 12 + first.month - 1
+    last_index = last.year * 12 + last.month - 1
+    selector = ft.Dropdown(
+        value=str(last_index), width=190, dense=True, border_radius=12,
+        options=[
+            ft.DropdownOption(key=str(i), text=f'{months[i % 12]} {i // 12}')
+            for i in range(last_index, first_index - 1, -1)
+        ],
+    )
+    previous = ft.IconButton(icon=ft.Icons.CHEVRON_LEFT, tooltip='Предыдущий месяц')
+    following = ft.IconButton(icon=ft.Icons.CHEVRON_RIGHT, tooltip='Следующий месяц')
+    caption = ft.Text(size=13, color=TEXT_MUTED)
+    plot = ft.Stack(height=220)
+    card = make_card(
+        ft.Column([
+            ft.Row([title, ft.Row([previous, selector, following], spacing=2, tight=True)],
+                   alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True),
+            caption,
+            plot,
+        ], spacing=12),
+        padding=18, bgcolor=RESULT_CARD_BG,
+    )
+
+    def render_month(index: int) -> None:
+        index = min(last_index, max(first_index, index))
+        selector.value = str(index)
+        previous.disabled = index == first_index
+        following.disabled = index == last_index
+        year, month = divmod(index, 12)
+        month += 1
+        dates = [datetime.date(year, month, day) for day in range(1, calendar.monthrange(year, month)[1] + 1)]
+        values = [counts.get(day, 0) for day in dates]
+        peak = max(values)
+        caption.value = f'Всего за месяц — {sum(values):,}'.replace(',', ' ')
+        if peak:
+            peak_date = dates[values.index(peak)]
+            caption.value += f'     •     Максимум — {peak} сообщ. ({peak_date:%d.%m})'
+
+        # На странице всегда не более 31 столбца, даже у многолетней переписки.
+        scale = max(2, peak + peak % 2)
+        bars = []
+        for day, count in zip(dates, values):
+            in_range = first <= day <= last
+            hint = f'{day:%d.%m.%Y} · {count} сообщ.' if in_range else 'За пределами периода переписки'
+            bars.append(ft.Container(
+                expand=True, tooltip=hint,
+                content=ft.Column([
+                    ft.Container(
+                        height=180, alignment=ft.Alignment.BOTTOM_CENTER,
+                        content=ft.Container(
+                            height=max(2, 180 * count / scale) if count else 0,
+                            bgcolor=ACCENT if count == peak else '#5188D6',
+                            border_radius=4,
+                        ),
+                    ),
+                    ft.Text(str(day.day), size=11, color=TEXT_MUTED if in_range else '#657086',
+                            text_align=ft.TextAlign.CENTER),
+                ], spacing=6, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+            ))
+
+        plot.controls.clear()
+        for y, tick in ((0, scale), (90, scale // 2), (180, 0)):
+            plot.controls.extend([
+                ft.Text(str(tick), top=y, left=0, size=11, color=TEXT_MUTED),
+                ft.Container(left=50, right=0, top=y + 8, height=1, bgcolor=RESULT_CARD_BG_3),
+            ])
+        plot.controls.append(ft.Row(bars, left=50, right=0, top=8, spacing=4))
+
+    def change_month(event: ft.ControlEvent) -> None:
+        offset = -1 if event.control is previous else 1 if event.control is following else 0
+        render_month(int(selector.value) + offset)
+        card.update()
+
+    previous.on_click = following.on_click = selector.on_select = change_month
+    render_month(last_index)
+    return card
+
+
 def build_results_view(stats: dict) -> list[ft.Control]:
     """
     Формирует элементы страницы с результатами анализа
@@ -1823,9 +1982,25 @@ def build_results_view(stats: dict) -> list[ft.Control]:
                          col={'xs': 12, 'md': 2})
         )
 
+    if 'call_stats' in selected_stats and 'call_stats' in stats:
+        calls = stats['call_stats']
+        time = datetime.timedelta(seconds=calls['duration_seconds'])
+        summary_cards.append(
+            ft.Container(make_stat_card('Звонки и видеозвонки', str(calls['count']), str(time)),
+                         col={'xs': 12, 'md': 2})
+        )
+
+    # Семь карточек занимают два полных ряда вместо одной карточки в последнем ряду.
+    if len(summary_cards) == 7:
+        for index, card in enumerate(summary_cards):
+            card.col = {'xs': 12, 'sm': 6, 'md': 3 if index < 4 else 4}
+
     user_card_builders = [
         ('count_msgs_by_user',
          lambda: make_user_top_card('Топ пользователей по сообщениям', stats['count_msgs_by_user'], users, 'сообщ.')),
+        ('average_words_by_user',
+         lambda: make_user_top_card('Топ пользователей по среднему числу слов в сообщении',
+                                    stats['average_words_by_user'], users, 'слов/сообщ.')),
         ('count_total_reactions_by_user',
          lambda: make_user_top_card('Топ пользователей по реакциям', stats['count_total_reactions_by_user'], users,
                                     'реакц.')),
@@ -1892,7 +2067,8 @@ def build_results_view(stats: dict) -> list[ft.Control]:
 
     reaction_and_reply_builders = [
         ('count_reactions_by_user',
-         lambda: make_nested_top_card('Топ реакций', stats['count_reactions_by_user'], users, 'реакций')),
+         lambda: make_sticker_top_card('Топ реакций', stats['count_reactions_by_user'], users,
+                                       {'reaction_images': previews.get('reaction_images', {})}, 'реакций')),
         ('most_reacted',
          lambda: make_message_top_card('Самые залайканные сообщения', stats['most_reacted'], previews, 'реакций')),
         ('msgs_by_replies_count', lambda: make_message_top_card('Сообщения, на которые чаще всего отвечали',
@@ -1911,13 +2087,12 @@ def build_results_view(stats: dict) -> list[ft.Control]:
         ('longest_audio', lambda: make_file_top_card('Самые длинные аудио', stats['longest_audio'], previews, 'сек.')),
         ('longest_gif', lambda: make_file_top_card('Самые длинные GIF', stats['longest_gif'], previews, 'сек.')),
         ('count_stickers',
-         lambda: make_sticker_top_card('Топ стикеров', stats['count_stickers'], users, previews, 'раз')),
+         lambda: make_sticker_top_card('Топ стикеров', stats['count_stickers'], users,
+                                       {'sticker_files': previews.get('sticker_files', {})}, 'раз')),
     ]
 
     other_builders = [
-        ('count_by_day',
-         lambda: make_simple_top_card('Сообщения по дням', top_from_info_counter(stats['count_by_day'], None),
-                                      'сообщ.')),
+        ('count_by_day', lambda: make_daily_chart(stats['count_by_day'])),
         ('service_action_dict',
          lambda: make_nested_top_card('Сервисные действия', stats['service_action_dict'], users, 'действий')),
         ('forwarded_from_count',
@@ -2560,6 +2735,10 @@ async def main(page: ft.Page) -> None:
                 stats['_message_previews'] = await asyncio.to_thread(collect_message_previews, chat_path)
             else:
                 stats['_message_previews'] = {'texts': {}, 'files': {}, 'sticker_files': {}}
+            if 'count_reactions_by_user' in selected_stats:
+                stats['_message_previews']['reaction_images'] = await asyncio.to_thread(
+                    collect_reaction_images, chat_path, stats['count_reactions_by_user']
+                )
         except Exception as error:
             status_text.value = f'Ошибка анализа: {error}'
             status_text.color = WARNING
@@ -2696,6 +2875,8 @@ async def main(page: ft.Page) -> None:
             )
         else:
             set_screen(content)
+
+    show_start_screen()
     await check_updates()
 
 

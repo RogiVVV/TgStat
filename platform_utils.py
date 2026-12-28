@@ -1,3 +1,4 @@
+import datetime
 import os
 import platform
 import subprocess
@@ -50,14 +51,15 @@ def get_app_icon_path() -> str:
     :return: путь к файлу иконки
     """
     system = current_system()
+    icon = 'new_year_icon' if datetime.datetime.now().month in (12, 1) else 'icon'
 
     if system == 'Windows':
-        return first_existing_resource('assets/icon.ico', 'assets/icon.png')
+        return first_existing_resource(f'assets/{icon}.ico', f'assets/{icon}.png')
 
     if system == 'Darwin':
-        return first_existing_resource('assets/icon.icns', 'assets/icon.png', 'assets/icon.ico')
+        return first_existing_resource(f'assets/{icon}.icns', f'assets/{icon}.png', f'assets/{icon}.ico')
 
-    return first_existing_resource('assets/icon.png', 'assets/icon.ico')
+    return first_existing_resource(f'assets/{icon}.png', f'assets/{icon}.ico')
 
 
 def get_default_export_folder() -> Path:
